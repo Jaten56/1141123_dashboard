@@ -1,0 +1,83 @@
+/**
+ * 奇美月教學共識營 - 雙向資料處理核心 (v4 儀表板支援版)
+ * * 功能 1 (doPost): 接收報名資料寫入試算表
+ * * 功能 2 (doGet): 輸出 JSON 資料供儀表板讀取
+ */
+
+// 試算表 ID
+const SPREADSHEET_ID = '1Y9ivJ0o61Hp-VHggg5HCwq8vjcyyywN_f-NwRbo6qRM';
+const SHEET_NAME = '報名清單';
+
+// 接收報名資料 (寫入)
+function doPost(e) {
+  const lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(30000); 
+    const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+    let sheet = ss.getSheetByName(SHEET_NAME);
+    
+    if (!sheet) {
+      sheet = ss.insertSheet(SHEET_NAME);
+      sheet.appendRow(['時間戳記', '姓名', '電子郵件', '單位', '職稱']);
+      sheet.setFrozenRows(1);
+    }
+    
+    if (sheet.getLastRow() === 0) {
+       sheet.appendRow(['時間戳記', '姓名', '電子郵件', '單位', '職稱']);
+    }
+
+    const timestamp = new Date();
+    const name = e.parameter.name || '';
+    const email = e.parameter.email || '';
+    const unit = e.parameter.unit || '';
+    const job = e.parameter.job || '';
+    
+    sheet.appendRow([timestamp, name, email, unit, job]);
+    
+    return ContentService
+      .createTextOutput(JSON.stringify({ 'result': 'success', 'row': sheet.getLastRow() }))
+      .setMimeType(ContentService.MimeType.JSON);
+      
+  } catch (error) {
+    return ContentService
+      .createTextOutput(JSON.stringify({ 'result': 'error', 'error': error.toString() }))
+      .setMimeType(ContentService.MimeType.JSON);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// 讀取報名資料 (儀表板用)
+function doGet(e) {
+  try {
+    const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+    const sheet = ss.getSheetByName(SHEET_NAME);
+    
+    // 如果沒有資料表或沒有資料
+    if (!sheet || sheet.getLastRow() <= 1) {
+      return ContentService.createTextOutput(JSON.stringify([]))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
+    // 讀取所有資料 (排除第一列標題)
+    const data = sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getValues();
+    
+    // 轉換成 JSON 物件陣列
+    const output = data.map(row => ({
+      timestamp: row[0],
+      name: row[1],
+      // email: row[2], // 隱私考量，儀表板不回傳 Email
+      unit: row[3],
+      job: row[4]
+    }));
+
+    return ContentService
+      .createTextOutput(JSON.stringify(output))
+      .setMimeType(ContentService.MimeType.JSON);
+
+  } catch (error) {
+     return ContentService
+      .createTextOutput(JSON.stringify({ 'error': error.toString() }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+}
